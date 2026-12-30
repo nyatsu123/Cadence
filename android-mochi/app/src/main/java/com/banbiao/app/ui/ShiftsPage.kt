@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
@@ -74,6 +76,7 @@ internal fun ShiftsPage(state: AppState, update: (AppState) -> Unit) {
     MochiLazyLargeTitleScaffold(
         title = "班次",
         subtitle = "定义你的班次与轮班节奏",
+        background = Color.Transparent,
     ) {
         item {
             MochiListSection(
@@ -143,8 +146,13 @@ internal fun ShiftsPage(state: AppState, update: (AppState) -> Unit) {
         }
     }
 
+    val imeBottomPx = LocalImeBottomPx.current
     MochiSheet(
         sheetState,
+        // The library lifts a medium sheet by the keyboard height on its own.
+        // Cancel that lift so the sheet keeps its position and size; scrolling
+        // inside the sheet still reveals a low field above the keyboard.
+        modifier = Modifier.offset { IntOffset(0, imeBottomPx.value) },
         onDismiss = {
             editing = null
             autoOpen = false
@@ -277,7 +285,7 @@ private fun EditShiftSheet(
         if (!isNew) {
             MochiButton(
                 onClick = { confirmDelete = true },
-                style = MochiButtonStyle.ClearGlass,
+                style = MochiButtonStyle.Glass,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("删除班次") }
         }
@@ -589,7 +597,7 @@ private fun AutoShiftSheet(
                 Spacer(Modifier.height(8.dp))
                 MochiButton(
                     onClick = { confirmDisable = true },
-                    style = MochiButtonStyle.ClearGlass,
+                    style = MochiButtonStyle.Glass,
                     modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
                 ) { Text("关闭自动轮班") }
             }

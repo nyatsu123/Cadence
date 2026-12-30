@@ -2,6 +2,8 @@ package com.banbiao.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,15 +28,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.math.BigDecimal
@@ -57,13 +63,13 @@ import ui.feice.mochi.effect.content.MochiBlurCrossfade
 import ui.feice.mochi.effect.content.MochiBlurText
 import ui.feice.mochi.effect.content.MochiBlurTransitions
 import ui.feice.mochi.effect.content.MochiCounterText
+import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.icons.MochiIonicon
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
-import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiGraphics
 import ui.feice.mochi.theme.MochiTheme
 import com.banbiao.app.data.AppState
 
@@ -87,7 +93,7 @@ internal fun SalaryPage(state: AppState, update: (AppState) -> Unit) {
     var mode by rememberSaveable { mutableIntStateOf(0) } // 0 月 / 1 年
     var editingKey by remember { mutableStateOf<String?>(null) }
     var openMenu by remember { mutableStateOf<String?>(null) }
-    var totalVisible by rememberSaveable { mutableStateOf(true) }
+    var totalHidden by rememberSaveable { mutableStateOf(false) }
 
     val total = state.totalSalary()
     val selectedMonthKey = AppState.salaryKey(year, month)
@@ -108,13 +114,14 @@ internal fun SalaryPage(state: AppState, update: (AppState) -> Unit) {
     MochiLazyLargeTitleScaffold(
         title = "工资",
         subtitle = "记录每一份到手的工资",
+        background = Color.Transparent,
     ) {
         item {
-            SalarySummaryCard(
+            SalarySummary(
                 total = total,
                 months = state.salaries.size,
-                visible = totalVisible,
-                onToggleVisible = { totalVisible = !totalVisible },
+                hidden = totalHidden,
+                onToggleHidden = { totalHidden = !totalHidden },
             )
         }
         item {
@@ -271,7 +278,7 @@ internal fun SalaryPage(state: AppState, update: (AppState) -> Unit) {
                                             year = today.year
                                             month = today.monthValue
                                         },
-                                        style = MochiButtonStyle.ClearGlass,
+                                        style = MochiButtonStyle.Glass,
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text("回到本月")
@@ -280,7 +287,7 @@ internal fun SalaryPage(state: AppState, update: (AppState) -> Unit) {
                                 if (actions.showEdit) {
                                     MochiButton(
                                         onClick = { editingKey = selectedMonthKey },
-                                        style = MochiButtonStyle.ClearGlass,
+                                        style = MochiButtonStyle.Glass,
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(
@@ -327,8 +334,8 @@ internal fun SalaryPage(state: AppState, update: (AppState) -> Unit) {
                             } else {
                                 "点击修改"
                             },
-                            value = formatSalary(cents),
                             chevron = true,
+                            trailing = { SalaryAmountCell(cents) },
                             onClick = {
                                 editingKey = AppState.salaryKey(year, recordedMonth)
                             },
@@ -352,99 +359,119 @@ internal fun SalaryPage(state: AppState, update: (AppState) -> Unit) {
 }
 
 @Composable
-private fun SalarySummaryCard(
+private fun SalarySummary(
     total: Long,
     months: Int,
-    visible: Boolean,
-    onToggleVisible: () -> Unit,
+    hidden: Boolean,
+    onToggleHidden: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
-    val shape = remember { MochiRoundedRectangle(MochiListDefaults.SectionCorner) }
-    val cardColor = MochiListDefaults.colors().container
-    MochiListCard(
-        colors = MochiListDefaults.colors(container = Color.Transparent),
+    val amountText = formatSalary(total)
+    val amountStyle = MochiTheme.textStyles.displaySmall.copy(
+        fontSize = when {
+            amountText.length > 17 -> 22.sp
+            amountText.length > 14 -> 28.sp
+            else -> 36.sp
+        },
+        fontWeight = FontWeight.Bold,
+    )
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(cardColor)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        scheme.primary.copy(alpha = 0.16f),
-                        Color.Transparent,
-                    ),
-                ),
-            ),
+            .padding(horizontal = MochiListDefaults.TextRowPadding)
+            .padding(top = 8.dp, bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MochiBlurText(
-                    text = "累计工资",
-                    style = MochiTheme.textStyles.subhead,
-                    color = scheme.onSurfaceVariant,
+        Box(
+            modifier = Modifier
+                .toggleable(
+                    value = !hidden,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Switch,
+                    onValueChange = { onToggleHidden() },
                 )
-                Spacer(Modifier.weight(1f))
-                MochiIconButton(
-                    onClick = onToggleVisible,
-                    style = MochiButtonStyle.Text,
-                    size = 32.dp,
-                    modifier = Modifier.semantics {
-                        contentDescription = if (visible) "隐藏累计工资" else "显示累计工资"
-                    },
-                ) {
-                    MochiIonicon(
-                        if (visible) "eye-outline" else "eye-off-outline",
-                        size = 18.dp,
-                        tint = if (visible) scheme.onSurfaceVariant else scheme.primary,
-                    )
-                }
-                Spacer(Modifier.width(4.dp))
-                Box(
-                    Modifier
-                        .size(30.dp)
-                        .clip(MochiTheme.shapes.small)
-                        .background(scheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    MochiIonicon("wallet-outline", size = 17.dp, tint = scheme.primary)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            val amountStyle = MochiTheme.textStyles.displaySmall.copy(
-                fontSize = when {
-                    formatSalary(total).length > 17 -> 22.sp
-                    formatSalary(total).length > 14 -> 28.sp
-                    else -> 36.sp
-                },
-                fontWeight = FontWeight.Bold,
-            )
-            if (visible) {
+                .mochiPressDeform()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (hidden) {
+                BlurredAmount(text = amountText, style = amountStyle, color = scheme.onSurface)
+            } else {
                 MochiCounterText(
-                    text = formatSalary(total),
+                    text = amountText,
                     direction = 1,
                     style = amountStyle,
                     color = scheme.onSurface,
                 )
-            } else {
-                Text(
-                    text = "¥ ••••••",
-                    style = amountStyle,
-                    color = scheme.onSurface,
-                )
             }
-            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            if (months == 0) {
+                "还没有记录，去首页底部记一笔"
+            } else {
+                "已记录 $months 个月 · 每一笔都算数"
+            },
+            style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
+            color = scheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * 隐私状态下的金额：真实数字按原位数模糊，字数和宽度都不变，不换成圆点。
+ * Android 12 以下没有 RenderEffect，用几层错开的描影叠出看不清的字形。
+ */
+@Composable
+private fun BlurredAmount(text: String, style: TextStyle, color: Color) {
+    if (MochiGraphics.blur) {
+        Text(
+            text = text,
+            style = style,
+            color = color.copy(alpha = 0.86f),
+            modifier = Modifier.blur(
+                radius = 10.dp * MochiGraphics.blurScale,
+                edgeTreatment = BlurredEdgeTreatment.Unbounded,
+            ),
+        )
+        return
+    }
+    Box {
+        listOf(
+            -2.6f to 0f, 2.6f to 0f, 0f to -2f, 0f to 2f,
+            -1.8f to -1.4f, 1.8f to 1.4f, -1.8f to 1.4f, 1.8f to -1.4f, 0f to 0f,
+        ).forEach { (dx, dy) ->
             Text(
-                if (months == 0) {
-                    "还没有记录，去首页底部记一笔"
-                } else {
-                    "已记录 $months 个月 · 每一笔都算数"
-                },
-                style = MochiTheme.textStyles.footnote,
-                color = scheme.onSurfaceVariant,
+                text = text,
+                style = style,
+                color = color.copy(alpha = 0.26f),
+                modifier = Modifier.offset(x = dx.dp, y = dy.dp),
             )
         }
     }
 }
+
+/** 列表行里居中的工资金额：固定宽度，水平、垂直都居中。 */
+@Composable
+private fun SalaryAmountCell(cents: Long) {
+    val colors = MochiListDefaults.colors()
+    Box(
+        modifier = Modifier.width(SalaryAmountWidth),
+        contentAlignment = Alignment.Center,
+    ) {
+        MochiBlurText(
+            text = formatSalary(cents),
+            style = MochiTheme.textStyles.body,
+            color = colors.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            contentAlignment = Alignment.Center,
+        )
+    }
+}
+
+private val SalaryAmountWidth = 108.dp
 
 @Composable
 internal fun SalaryEntryDialog(

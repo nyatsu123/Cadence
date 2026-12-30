@@ -13,6 +13,29 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import ui.feice.mochi.basic.MochiCheckbox
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.basic.MochiTextField
+import ui.feice.mochi.picker.MochiTime
+import ui.feice.mochi.picker.MochiTimePicker
+import com.banbiao.app.data.Memo
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -113,8 +136,17 @@ internal fun HomePage(
     var dayOpen by remember { mutableStateOf(false) }
     var salaryOpen by remember { mutableStateOf(false) }
     var rangeSelection by remember { mutableStateOf<MochiDateSelection?>(null) }
+    var memoOpen by remember { mutableStateOf(false) }
+    var editingMemo by remember { mutableStateOf<Memo?>(null) }
     val sheetState = rememberMochiSheetState()
+    val memoSheet = rememberMochiSheetState(initial = ui.feice.mochi.basic.MochiSheetDetent.Large)
     val toast = rememberMochiToastState()
+    val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        toast.show(if (granted) "提醒通知已开启" else "提醒已保存，请在系统设置中允许通知")
+    }
 
     val cells = remember(state, viewYear, viewMonth) {
         NativeCore.month(state, viewYear, viewMonth)
@@ -129,12 +161,20 @@ internal fun HomePage(
     LaunchedEffect(dayOpen) {
         if (dayOpen) sheetState.show()
     }
+    LaunchedEffect(memoOpen) {
+        if (memoOpen) memoSheet.show()
+    }
+    fun openMemo(memo: Memo?) {
+        editingMemo = memo
+        memoOpen = true
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .padding(bottom = MochiTabScaffoldDefaults.contentBottomPadding()),
         ) {
@@ -171,6 +211,7 @@ internal fun HomePage(
                 salary = salary,
                 onSalaryClick = { salaryOpen = true },
             )
+            Spacer(Modifier.height(16.dp))
         }
 
         MochiSheet(
@@ -322,7 +363,7 @@ internal fun HomePage(
                                                 rangeSelection = null
                                                 toast.show("已取消休假")
                                             },
-                                            style = MochiButtonStyle.ClearGlass,
+                                            style = MochiButtonStyle.Glass,
                                             modifier = Modifier.fillMaxWidth(),
                                         ) { Text("取消这天的休假") }
                                     }
@@ -338,7 +379,7 @@ internal fun HomePage(
                                 toast.show(if (state.rule != null) "已恢复自动班次" else "已清除")
                                 sheetState.hide()
                             },
-                            style = MochiButtonStyle.ClearGlass,
+                            style = MochiButtonStyle.Glass,
                             modifier = Modifier.padding(horizontal = 24.dp).fillMaxWidth(),
                         ) { Text(if (state.rule != null) "恢复自动班次" else "清除排班") }
                     } else if (!leave && state.rule != null) {
@@ -350,6 +391,48 @@ internal fun HomePage(
                     }
                 }
             }
+        }
+        MochiSheet(
+            memoSheet,
+            onDismiss = {
+                memoOpen = false
+                editingMemo = null
+            },
+        ) {
+            MemoEditorSheet(
+                dateKey = todayKey,
+                initial = editingMemo,
+                onDismiss = {
+                    memoSheet.hide()
+                    memoOpen = false
+                    editingMemo = null
+                },
+                onSave = { text, remindAt ->
+                    val memo = (editingMemo ?: Memo(UUID.randomUUID().toString(), ""))
+                        .copy(text = text.trim(), remindAt = remindAt)
+                    update(state.withMemo(todayKey, memo))
+                    toast.show(if (remindAt > System.currentTimeMillis()) "提醒已安排" else "备忘已保存")
+                    if (remindAt > System.currentTimeMillis() &&
+                        Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    memoSheet.hide()
+                    memoOpen = false
+                    editingMemo = null
+                },
+                onDelete = {
+                    editingMemo?.let { update(state.removeMemo(todayKey, it.id)) }
+                    toast.show("已删除这条备忘")
+                    memoSheet.hide()
+                    memoOpen = false
+                    editingMemo = null
+                },
+            )
         }
         if (salaryOpen) {
             SalaryEntryDialog(
@@ -363,6 +446,177 @@ internal fun HomePage(
             )
         }
         MochiToastHost(toast)
+    }
+}
+
+@Composable
+private fun TodayMemoSection(
+    modifier: Modifier = Modifier,
+    memos: List<Memo>,
+    onClick: () -> Unit,
+) {
+    val pending = memos.count { !it.done }
+    MochiListSection(
+        modifier = modifier,
+        header = "今日备忘",
+    ) {
+        MochiListCard {
+            MochiListRow(
+                title = if (memos.isEmpty()) "今天还没有待办" else "$pending 项待办",
+                subtitle = if (memos.isEmpty()) {
+                    "打开备忘，记下今天要注意的事"
+                } else {
+                    "${memos.size - pending} 项已完成 · 点开查看清单"
+                },
+                leading = { MochiIonicon("list-outline", size = 18.dp) },
+                trailing = { MochiIonicon("chevron-forward", size = 14.dp) },
+                onClick = onClick,
+            )
+        }
+    }
+}
+
+private fun memoSubtitle(memo: Memo): String {
+    if (memo.done) return "已完成"
+    if (memo.remindAt <= 0L) return "未设提醒"
+    val time = Instant.ofEpochMilli(memo.remindAt)
+        .atZone(ZoneId.systemDefault())
+        .toLocalTime()
+    return "%02d:%02d 提醒".format(time.hour, time.minute)
+}
+
+@Composable
+private fun MemoEditorSheet(
+    dateKey: String,
+    initial: Memo?,
+    onDismiss: () -> Unit,
+    onSave: (String, Long) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val now = LocalDateTime.now()
+    var text by remember(initial) { mutableStateOf(initial?.text.orEmpty()) }
+    var reminderOn by remember(initial) {
+        mutableStateOf(initial?.remindAt?.let { it > System.currentTimeMillis() } == true)
+    }
+    val initialTime = remember(initial) {
+        initial?.remindAt?.takeIf { it > 0L }?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime()
+        } ?: now.plusHours(1).withMinute(0).toLocalTime()
+    }
+    var time by remember(initial) { mutableStateOf(MochiTime(initialTime.hour, initialTime.minute)) }
+    val date = remember(dateKey) { runCatching { LocalDate.parse(dateKey) }.getOrNull() ?: LocalDate.now() }
+    val remindAt = date.atTime(time.hour, time.minute)
+        .atZone(ZoneId.systemDefault())
+        .toInstant()
+        .toEpochMilli()
+    val future = remindAt > System.currentTimeMillis()
+    val canSave = text.isNotBlank() && (!reminderOn || future)
+    val context = LocalContext.current
+    val exactAlarmAllowed = Build.VERSION.SDK_INT < 31 ||
+        context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
+
+    CadenceSheetScaffold(
+        title = if (initial == null) "今日备忘" else "编辑备忘",
+        navigationIcon = {
+            MochiBarIconButton(
+                onClick = onDismiss,
+                navId = "memo.close",
+                contentKey = "close",
+            ) { MochiIonicon("close", size = 20.dp) }
+        },
+        actions = {
+            MochiBarButton(
+                "保存",
+                enabled = canSave,
+                onClick = { onSave(text, if (reminderOn) remindAt else 0L) },
+            )
+        },
+    ) {
+        MochiListSection(
+            header = "内容",
+            footer = "最多 500 字，只保存在本机。",
+        ) {
+            MochiListCard {
+                MochiTextField(
+                    value = text,
+                    onValueChange = { text = it.take(500) },
+                    placeholder = "交接班要注意什么？",
+                    singleLine = false,
+                    maxLines = 4,
+                    maxLength = 500,
+                    clearButton = false,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                )
+            }
+        }
+        MochiListSection(
+            header = "提醒",
+            footer = if (reminderOn && !future) "这个时间已经过去了，请换一个时间。" else "到点会发一条通知；应用不需要保持打开。",
+        ) {
+            MochiListCard {
+                MochiListRow(
+                    title = "定时提醒",
+                    subtitle = if (reminderOn) "今天 ${"%02d:%02d".format(time.hour, time.minute)}" else "关闭",
+                    trailing = {
+                        MochiSwitch(
+                            checked = reminderOn,
+                            onCheckedChange = { reminderOn = it },
+                        )
+                    },
+                )
+                if (reminderOn) {
+                    MochiTimePicker(
+                        time = time,
+                        onTimeChange = { time = it },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        if (reminderOn && !exactAlarmAllowed) {
+            Text(
+                "系统尚未允许精确闹钟，提醒可能延迟几分钟。",
+                style = MochiTheme.textStyles.footnote,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            MochiButton(
+                onClick = {
+                    val packageUri = Uri.fromParts(
+                        "package",
+                        context.applicationContext.packageName,
+                        null,
+                    )
+                    val opened = runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri),
+                        )
+                    }.isSuccess
+                    if (!opened) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
+                            )
+                        }.onFailure {
+                            Toast.makeText(
+                                context,
+                                "请在系统设置中允许“闹钟和提醒”",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                },
+                style = MochiButtonStyle.Glass,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            ) { Text("允许准时提醒") }
+        }
+        if (initial != null) {
+            MochiButton(
+                onClick = onDelete,
+                style = MochiButtonStyle.Glass,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            ) { Text("删除这条备忘") }
+        }
     }
 }
 
@@ -442,7 +696,7 @@ private fun SunsetCalendarCard(
                             color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                         )
                     }
-                    MochiButton(onClick = onToday, style = MochiButtonStyle.ClearGlass) {
+                    MochiButton(onClick = onToday, style = MochiButtonStyle.Glass) {
                         Text("今天")
                     }
                 }

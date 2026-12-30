@@ -1,10 +1,13 @@
 package com.banbiao.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -14,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.theme.MochiTheme
@@ -24,14 +28,26 @@ import com.banbiao.app.data.ChangelogEntry
 internal fun ChangelogSheet(
     sheetState: ui.feice.mochi.basic.MochiSheetState,
 ) {
-    CadenceSheetScaffold(
-        title = "更新日志",
-        actions = {
+    // Deliberately no scroll-edge blur here: the changelog is a long static list and
+    // the extra 68dp backdrop blur was the source of the opening/scroll jank.
+    MochiSheetContent(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Top,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "更新日志",
+                style = MochiTheme.textStyles.headlineSmall,
+                color = MochiTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
             MochiIconButton(onClick = { sheetState.hide() }) {
                 MochiIonicon("close", size = 20.dp)
             }
-        },
-    ) {
+        }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
             CADENCE_CHANGELOG.forEachIndexed { index, entry ->
                 ChangelogNode(
@@ -40,6 +56,7 @@ internal fun ChangelogSheet(
                     last = index == CADENCE_CHANGELOG.lastIndex,
                 )
             }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

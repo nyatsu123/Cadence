@@ -113,6 +113,67 @@ data class AutoRule(
     }
 }
 
+/** One local checklist item for a day. [remindAt] is epoch millis, 0 means no reminder. */
+data class Memo(
+    val id: String,
+    val text: String,
+    val done: Boolean = false,
+    val remindAt: Long = 0L,
+    val parentId: String? = null,
+    val notes: String = "",
+    /** 1 = important; 0 = normal. */
+    val flag: Int = 0,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("text", text)
+        .put("done", done)
+        .put("remindAt", remindAt)
+        .put("parentId", parentId ?: JSONObject.NULL)
+        .put("notes", notes)
+        .put("flag", flag)
+
+    companion object {
+        fun fromJson(obj: JSONObject): Memo? {
+            val id = obj.optString("id").trim()
+            val text = obj.optString("text").trim()
+            if (id.isBlank() || text.isBlank()) return null
+            return Memo(
+                id = id,
+                text = text.take(500),
+                done = obj.optBoolean("done", false),
+                remindAt = obj.optLong("remindAt", 0L).coerceAtLeast(0L),
+                parentId = obj.optString("parentId").trim().takeIf { it.isNotEmpty() },
+                notes = obj.optString("notes").trim().take(1000),
+                flag = if (obj.optInt("flag", 0) == 1) 1 else 0,
+            )
+        }
+    }
+}
+
+/** Background tint/brightness chosen by the user. Disabled keeps the stock grouped background. */
+data class CadenceBackground(
+    val enabled: Boolean = false,
+    val color: Int = 0xFFE7CDD3.toInt(),
+    val brightness: Float = 0f,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("enabled", enabled)
+        .put("color", color)
+        .put("brightness", brightness.coerceIn(-0.35f, 0.35f))
+
+    companion object {
+        fun fromJson(obj: JSONObject?): CadenceBackground {
+            if (obj == null) return CadenceBackground()
+            return CadenceBackground(
+                enabled = obj.optBoolean("enabled", false),
+                color = obj.optInt("color", 0xFFE7CDD3.toInt()),
+                brightness = obj.optDouble("brightness", 0.0).toFloat().coerceIn(-0.35f, 0.35f),
+            )
+        }
+    }
+}
+
 data class AppState(
     /** date (yyyy-MM-dd) -> shift definition id */
     val assignments: Map<String, String> = emptyMap(),
@@ -125,6 +186,9 @@ data class AppState(
     val leaves: Set<String> = emptySet(),
     /** Month key (yyyy-MM) -> salary in cents. Kept local only. */
     val salaries: Map<String, Long> = emptyMap(),
+    /** date (yyyy-MM-dd) -> local memo checklist. */
+    val memos: Map<String, List<Memo>> = emptyMap(),
+    val background: CadenceBackground = CadenceBackground(),
 ) {
     fun shift(id: String?): ShiftDef? = shiftTypes.firstOrNull { it.id == id }
 
@@ -150,6 +214,66 @@ data class AppState(
 
     fun withSalary(key: String, cents: Long): AppState =
         copy(salaries = if (cents <= 0L) salaries - key else salaries + (key to cents))
+
+    fun memosOn(key: String): List<Memo> = memos[key].orEmpty()
+
+    fun withMemo(key: String, memo: Memo): AppState {
+        val text = memo.text.trim().take(500)
+        if (text.isBlank()) return this
+        val current = memos[key].orEmpty()
+        val parent = memo.parentId
+            ?.takeIf { it != memo.id && current.any { item -> item.id == it } }
+        val clean = memo.copy(text = text, notes = memo.notes.trim().take(1000), parentId = parent)
+        val index = current.indexOfFirst { it.id == memo.id }
+        val next = if (index >= 0) {
+            current.toMutableList().also { it[index] = clean }
+        } else {
+            (current + clean).takeLast(200)
+        }
+        return copy(memos = memos + (key to next))
+    }
+
+    fun removeMemo(key: String, id: String): AppState {
+        val current = memos[key].orEmpty()
+        val remove = mutableSetOf(id)
+        var changed = true
+        while (changed) {
+            changed = false
+            current.forEach { memo ->
+                if (memo.parentId?.let { it in remove } == true) {
+                    changed = remove.add(memo.id) || changed
+                }
+            }
+        }
+        val next = current.filterNot { it.id in remove }
+        return copy(memos = if (next.isEmpty()) memos - key else memos + (key to next))
+    }
+
+    fun toggleMemo(key: String, id: String): AppState {
+        val current = memos[key].orEmpty()
+        val target = current.firstOrNull { it.id == id } ?: return this
+        val completing = !target.done
+        val doneIds = mutableSetOf(id)
+        if (completing) {
+            var changed = true
+            while (changed) {
+                changed = false
+                current.forEach { memo ->
+                    if (memo.parentId?.let { it in doneIds } == true && memo.id !in doneIds) {
+                        changed = doneIds.add(memo.id) || changed
+                    }
+                }
+            }
+        }
+        val next = current.map { memo ->
+            when {
+                memo.id == id -> memo.copy(done = completing)
+                completing && memo.id in doneIds -> memo.copy(done = true)
+                else -> memo
+            }
+        }
+        return copy(memos = if (next.isEmpty()) memos - key else memos + (key to next))
+    }
 
     fun toggleLeave(key: String): AppState {
         return if (key in leaves) {
@@ -199,7 +323,7 @@ data class AppState(
         val shiftJson = JSONObject()
         assignments.forEach { (key, shiftId) -> shiftJson.put(key, shiftId) }
         return JSONObject()
-            .put("version", 6)
+            .put("version", 8)
             .put("shifts", shiftJson)
             .put("shiftTypes", JSONArray().apply { shiftTypes.forEach { put(it.toJson()) } })
             .put("rule", rule?.toJson() ?: JSONObject.NULL)
@@ -210,6 +334,12 @@ data class AppState(
             .put("salaries", JSONObject().apply {
                 salaries.toSortedMap().forEach { (key, cents) -> put(key, cents) }
             })
+            .put("memos", JSONObject().apply {
+                memos.toSortedMap().forEach { (key, list) ->
+                    put(key, JSONArray().apply { list.forEach { put(it.toJson()) } })
+                }
+            })
+            .put("background", background.toJson())
     }
 
     companion object {
@@ -293,6 +423,31 @@ data class AppState(
                         }
                     }
                 }
+                val memos = buildMap {
+                    obj.optJSONObject("memos")?.let { map ->
+                        map.keys().forEach { key ->
+                            val array = map.optJSONArray(key) ?: return@forEach
+                            val list = buildList {
+                                for (i in 0 until array.length()) {
+                                    array.optJSONObject(i)?.let { Memo.fromJson(it)?.let(::add) }
+                                }
+                            }
+                            val ids = list.mapTo(HashSet()) { it.id }
+                            if (list.isNotEmpty()) {
+                                put(
+                                    key,
+                                    list.take(200).map { memo ->
+                                        if (memo.parentId?.let { it !in ids } == true) {
+                                            memo.copy(parentId = null)
+                                        } else {
+                                            memo
+                                        }
+                                    }.filterNot { it.id.isBlank() },
+                                )
+                            }
+                        }
+                    }
+                }
                 AppState(
                     assignments = assignments,
                     shiftTypes = types,
@@ -302,6 +457,8 @@ data class AppState(
                     themeMode = ThemeMode.fromStorage(obj.optString("theme")),
                     leaves = leaves,
                     salaries = salaries,
+                    memos = memos,
+                    background = CadenceBackground.fromJson(obj.optJSONObject("background")),
                 )
             }.getOrElse { AppState() }
         }

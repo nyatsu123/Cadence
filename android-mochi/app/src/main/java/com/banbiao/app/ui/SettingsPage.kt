@@ -15,14 +15,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSlider
+import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.picker.MochiColorWell
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
@@ -31,7 +36,18 @@ import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 import com.banbiao.app.data.AppInfo
 import com.banbiao.app.data.AppState
+import com.banbiao.app.data.CadenceBackground
 import com.banbiao.app.data.ThemeMode
+import kotlin.math.roundToInt
+
+private fun brightnessLabel(value: Float): String {
+    val percent = (value.coerceIn(-0.35f, 0.35f) * 100f).roundToInt()
+    return when {
+        percent > 0 -> "+$percent%"
+        percent < 0 -> "$percent%"
+        else -> "0%"
+    }
+}
 
 @Composable
 private fun AckRow(
@@ -75,6 +91,7 @@ private fun AckRow(
 @Composable
 internal fun SettingsPage(
     state: AppState,
+    update: (AppState) -> Unit,
     changeTheme: (ThemeMode) -> Unit,
     dark: Boolean,
     checkingUpdate: Boolean,
@@ -91,6 +108,7 @@ internal fun SettingsPage(
     MochiLazyLargeTitleScaffold(
         title = "设置",
         subtitle = "外观与应用信息",
+        background = Color.Transparent,
     ) {
         item {
             MochiListSection(
@@ -131,6 +149,115 @@ internal fun SettingsPage(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(if (dark) "浅色" else "深色")
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            val background = state.background
+            MochiListSection(
+                header = "背景",
+                footer = "自定义背景只影响本机的外观；明暗度会同时调整卡片与文字底色。",
+            ) {
+                MochiListCard {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "自定义背景",
+                                style = MochiTheme.textStyles.body,
+                                color = MochiTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                if (background.enabled) "已开启 · ${brightnessLabel(background.brightness)}" else "当前为默认背景",
+                                style = MochiTheme.textStyles.footnote,
+                                color = MochiTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        MochiSwitch(
+                            checked = background.enabled,
+                            onCheckedChange = { enabled ->
+                                update(state.copy(background = background.copy(enabled = enabled)))
+                            },
+                        )
+                    }
+                    if (background.enabled) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "背景颜色",
+                                    style = MochiTheme.textStyles.body,
+                                    color = MochiTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    "点击色块选择颜色",
+                                    style = MochiTheme.textStyles.footnote,
+                                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            MochiColorWell(
+                                color = Color(background.color),
+                                onColorChange = { color ->
+                                    update(
+                                        state.copy(
+                                            background = background.copy(color = color.toArgb()),
+                                        ),
+                                    )
+                                },
+                                supportsAlpha = false,
+                                size = 36.dp,
+                            )
+                        }
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "明暗度",
+                                    style = MochiTheme.textStyles.body,
+                                    color = MochiTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    brightnessLabel(background.brightness),
+                                    style = MochiTheme.textStyles.footnote,
+                                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            MochiSlider(
+                                value = background.brightness,
+                                onValueChange = { value ->
+                                    update(
+                                        state.copy(
+                                            background = background.copy(
+                                                brightness = value.coerceIn(-0.35f, 0.35f),
+                                            ),
+                                        ),
+                                    )
+                                },
+                                valueRange = -0.35f..0.35f,
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MochiButton(
+                                onClick = { update(state.copy(background = CadenceBackground())) },
+                                style = MochiButtonStyle.Glass,
+                            ) {
+                                Text("恢复默认背景")
+                            }
                         }
                     }
                 }

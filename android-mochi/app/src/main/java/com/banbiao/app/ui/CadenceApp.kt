@@ -5,11 +5,16 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
@@ -45,6 +50,7 @@ import ui.feice.mochi.navigation.rememberMochiNavigator
 import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 import ui.feice.mochi.picker.MochiTime
 import ui.feice.mochi.theme.MochiColorScheme
+import ui.feice.mochi.theme.MochiGlassDefaults
 import ui.feice.mochi.theme.MochiTextStyles
 import ui.feice.mochi.theme.defaultTextStyles
 import ui.feice.mochi.theme.MochiTheme
@@ -52,6 +58,7 @@ import com.banbiao.app.data.AppInfo
 import com.banbiao.app.data.AppState
 import com.banbiao.app.data.ShiftDef
 import com.banbiao.app.data.StateStore
+import com.banbiao.app.core.ReminderScheduler
 import com.banbiao.app.core.UpdateManager
 import com.banbiao.app.data.ThemeMode
 import kotlinx.coroutines.CancellationException
@@ -77,6 +84,9 @@ fun CadenceRoot(initialState: AppState) {
     fun update(next: AppState) {
         state = next
         store.save(next)
+    }
+    LaunchedEffect(state.memos) {
+        ReminderScheduler.sync(context, state)
     }
     var updateInfo by remember { mutableStateOf<UpdateManager.Update?>(null) }
     var downloadingUpdate by remember { mutableStateOf(false) }
@@ -151,68 +161,97 @@ fun CadenceRoot(initialState: AppState) {
         }
     }
 
-    val colors = remember(dark) { cadenceColors(dark) }
-    val density = LocalDensity.current.density
-    val materials = remember(dark, density) {
+    val colors = remember(dark, state.background) { cadenceColors(dark, state.background) }
+    val materials = remember(dark) {
         iosMaterials(
-            isDark = dark,
             glass = true,
             blur = true,
-            themeAccent = true,
-            density = density,
+            glassMaterial = MochiGlassDefaults.Regular.copy(adaptive = false),
         )
+    }
+    val defaultBackground = if (dark) colors.surfaceContainerLowest else colors.surfaceContainer
+    val pageBackground = remember(dark, state.background, defaultBackground) {
+        if (state.background.enabled) state.background.paper(dark) else defaultBackground
     }
 
     val monoTextStyles = defaultTextStyles().tabularNumbers()
+    // The window never pans and never resizes for the keyboard: the IME inset is
+    // consumed here so no sheet, card or tab bar reacts by shrinking or shifting.
+    // The keyboard inset is published as a stable state object. Writing a new
+    // height only invalidates the layout lambdas that read it, so the keyboard
+    // animation never rebuilds this composition tree.
+    val imeBottomPx = remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    LaunchedEffect(imeInsets, density) {
+        snapshotFlow { imeInsets.getBottom(density) }
+            .collect { imeBottomPx.intValue = it }
+    }
+    CompositionLocalProvider(LocalImeBottomPx provides imeBottomPx) {
     MochiTheme(colors = colors, textStyles = monoTextStyles, materials = materials) {
-        MochiThemeRevealHost(reveal, Modifier.fillMaxSize()) {
-            ProvideMochiOverscroll {
-                MochiNavHost(rememberMochiNavigator("root"), Modifier.fillMaxSize()) {
-                    val tabState = rememberMochiTabScaffoldState()
-                    MochiTabScaffold(
-                        items = cadenceTabs(),
-                        state = tabState,
-                        onSelect = {},
-                        swipeBetweenTabs = false,
-                        collapseOnScroll = false,
-                    ) { index ->
-                        when (index) {
-                            0 -> HomePage(
-                                state = state,
-                                update = { next -> update(next) },
-                                onOpenShifts = { tabState.select(1) },
-                            )
-                            1 -> ShiftsPage(
-                                state = state,
-                                update = { next -> update(next) },
-                            )
-                            2 -> SalaryPage(
-                                state = state,
-                                update = { next -> update(next) },
-                            )
-                            else -> SettingsPage(
-                                state = state,
-                                changeTheme = ::changeTheme,
-                                dark = dark,
-                                checkingUpdate = checkingUpdate,
-                                onCheckUpdate = { checkForUpdates(true) },
-                            )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(pageBackground),
+        ) {
+            MochiThemeRevealHost(reveal, Modifier.fillMaxSize()) {
+                ProvideMochiOverscroll {
+                    MochiNavHost(rememberMochiNavigator("root"), Modifier.fillMaxSize()) {
+                        val tabState = rememberMochiTabScaffoldState()
+                        MochiTabScaffold(
+                            items = cadenceTabs(),
+                            state = tabState,
+                            onSelect = {},
+                            swipeBetweenTabs = false,
+                            collapseOnScroll = false,
+                            background = pageBackground,
+                        ) { index ->
+                            Box(Modifier.fillMaxSize().background(pageBackground)) {
+                                when (index) {
+                                    0 -> HomePage(
+                                        state = state,
+                                        update = { next -> update(next) },
+                                        onOpenShifts = { tabState.select(1) },
+                                    )
+                                    1 -> ShiftsPage(
+                                        state = state,
+                                        update = { next -> update(next) },
+                                    )
+                                    2 -> SalaryPage(
+                                        state = state,
+                                        update = { next -> update(next) },
+                                    )
+                                    3 -> MemoPage(
+                                        state = state,
+                                        update = { next -> update(next) },
+                                    )
+                                    else -> SettingsPage(
+                                        state = state,
+                                        update = { next -> update(next) },
+                                        changeTheme = ::changeTheme,
+                                        dark = dark,
+                                        checkingUpdate = checkingUpdate,
+                                        onCheckUpdate = { checkForUpdates(true) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+            UpdateAvailableDialog(
+                update = updateInfo,
+                onDismiss = { updateInfo = null },
+                onUpdate = ::startUpdateDownload,
+            )
+            UpdateDownloadDialog(
+                visible = downloadingUpdate,
+                version = downloadingVersion.orEmpty(),
+                progress = updateProgress,
+                onCancel = ::cancelUpdateDownload,
+            )
         }
-        UpdateAvailableDialog(
-            update = updateInfo,
-            onDismiss = { updateInfo = null },
-            onUpdate = ::startUpdateDownload,
-        )
-        UpdateDownloadDialog(
-            visible = downloadingUpdate,
-            version = downloadingVersion.orEmpty(),
-            progress = updateProgress,
-            onCancel = ::cancelUpdateDownload,
-        )
+    }
     }
 }
 
@@ -321,6 +360,11 @@ private fun cadenceTabs(): ImmutableList<MochiTabItem> = persistentListOf(
         label = "工资",
         selectedIcon = { tint -> MochiIonicon("wallet", tint = tint, size = 22.dp) },
         icon = { tint -> MochiIonicon("wallet-outline", tint = tint, size = 22.dp) },
+    ),
+    MochiTabItem(
+        label = "备忘",
+        selectedIcon = { tint -> MochiIonicon("checkbox", tint = tint, size = 22.dp) },
+        icon = { tint -> MochiIonicon("checkbox-outline", tint = tint, size = 22.dp) },
     ),
     MochiTabItem(
         label = "设置",
