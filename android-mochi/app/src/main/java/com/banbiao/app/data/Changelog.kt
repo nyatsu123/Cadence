@@ -12,9 +12,9 @@ internal val CADENCE_CHANGELOG: List<ChangelogEntry> = listOf(
         version = AppInfo.version,
         current = true,
         updates = listOf(
-            "工资页的累计工资改为直接显示，不再套用卡片，也不再单独显示标题",
-            "点一下累计工资，数字会模糊到无法辨认，位数保持不变，再点一下恢复",
-            "按年月查询里的每月金额改为垂直、水平居中",
+            "组件库 mochi-compose、mochi-icons、mochi-ios 升级到 0.8.8",
+            "累计工资的隐私模糊改用组件库的 MochiPrivacy 毛玻璃遮罩，点一下模糊，再点一下平滑恢复清晰",
+            "工资页继续直接展示累计金额，不再套用卡片；按年月查询的每月金额保持垂直、水平居中",
         ),
         fixes = listOf(
             "修复备忘页日期栏的上一日按钮错用右箭头，左右方向不再相同",

@@ -1,6 +1,6 @@
 # Cadence
 
-按日期排班的极简班表。Android 2.7.13 使用原生 Kotlin + Jetpack Compose，界面组件来自 [mochi-compose 0.3.0](https://github.com/feice11/mochi-compose)，排班投影与倒计时核心用 Rust 实现。macOS 1.4.1 保留桌面版和桌面小组件。
+按日期排班的极简班表。Android 2.7.14 使用原生 Kotlin + Jetpack Compose，界面组件来自 [mochi-compose 0.8.8](https://github.com/feice11/mochi-compose)，排班投影与倒计时核心用 Rust 实现。macOS 1.4.1 保留桌面版和桌面小组件。
 
 > **技术说明**：mochi-compose 是 Kotlin / Jetpack Compose 组件库，无法从 Rust 直接调用。因此采用 **UI = Kotlin + Compose + Mochi，核心 = Rust + JNI**。这样既能严格使用组件库，又能把日期投影、自动轮班和倒计时放进 Rust。
 
@@ -13,13 +13,13 @@
 
 黑色到深灰的渐变背景 + 单个粗体连笔 C，代表 Cadence；没有额外图形、文字或拼接。Android 使用自适应图标、单色主题图标和旧版 PNG 图标。
 
-## Android 2.7.13
+## Android 2.7.14
 
 ### 五个页面 + 悬浮底栏
 
 - **主页**：倒计时、日历和本月统计；页面可纵向滚动，拖动不会改变页面结构。今日备忘已收进独立的「备忘」页。
 - **班次**：添加、改名、删除自定义班次；修改开始/结束时间；开启和编辑自动轮班。
-- **工资**：累计工资、按月/按年查询和年度明细；可在首页底部记录当月到手工资。
+- **工资**：累计工资、按月/按年查询和年度明细；可在首页底部记录当月到手工资。累计工资直接显示、不用卡面，点一下由 MochiPrivacy 毛玻璃遮住，再点平滑恢复；明细里的每月金额垂直、水平居中。
 - **备忘**：独立的 TodoList 页面，按「待办 / 已完成」分组，组可以折叠；每条待办可逐层添加子项、写备注、标记重要、设置定时提醒和勾选完成；完成父项会一并完成子项。展开箭头与 Cresto 的 90°/180° 过渡一致。
 - **设置**：按钮点击切换浅色/深色；可自定义背景颜色和明暗度并恢复默认；应用信息、树状更新日志。每次发布必须同步追加更新日志。
 - **应用内更新**：启动时读取 GitHub Releases 最新版本；设置里点版本行可手动检查。检查中版本号旁显示加载动画，发现更新后用 MochiDialog 提示，带下载进度条，下载完自动调起系统安装器。更新日志和更新弹窗的每条内容用「更新 / 修复」胶囊标签标注，长内容换行后与胶囊后的正文左对齐，不再显示条目前圆点。
@@ -129,11 +129,11 @@ Rust 动态读取 `shiftTypes`，支持任意班次 ID、名称和时间；旧�
 
 ### Android
 
-1. 安装 `Cadence-2.7.13-Android.apk`
+1. 安装 `Cadence-2.7.14-Android.apk`
 2. Android 8.0（API 26）及以上
 3. 覆盖安装旧版即可；首次启动会迁移旧 WebView 排班数据
 
-APK 使用原 `com.banbiao.app` 包名和原 release keystore 签名，versionCode 67，可直接覆盖 2.7.x。
+APK 使用原 `com.banbiao.app` 包名和原 release keystore 签名，versionCode 71，可直接覆盖 2.7.x。
 
 ### macOS
 
@@ -155,7 +155,7 @@ APK 使用原 `com.banbiao.app` 包名和原 release keystore 签名，versionCo
 脚本会编译 Rust 两个 ABI、复制 `.so`、构建 release APK，并输出：
 
 ```text
-dist/Cadence-2.7.13-Android.apk
+dist/Cadence-2.7.14-Android.apk
 ```
 
 如果 Rust 尚未安装：
@@ -177,7 +177,7 @@ cd macos && npm install && cd ..
 ## 项目结构
 
 ```text
-android-mochi/          Android 2.7.13 原生应用
+android-mochi/          Android 2.7.14 原生应用
   app/src/main/java/com/banbiao/app/
     MainActivity.kt     旧 WebView 数据迁移 + 入口
     core/NativeCore.kt  Rust JNI 桥

@@ -2,8 +2,6 @@ package com.banbiao.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,13 +25,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,12 +58,13 @@ import ui.feice.mochi.effect.content.MochiBlurText
 import ui.feice.mochi.effect.content.MochiBlurTransitions
 import ui.feice.mochi.effect.content.MochiCounterText
 import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.effect.privacy.MochiPrivacyStyle
+import ui.feice.mochi.effect.privacy.mochiPrivacy
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
-import ui.feice.mochi.theme.MochiGraphics
 import ui.feice.mochi.theme.MochiTheme
 import com.banbiao.app.data.AppState
 
@@ -384,27 +379,24 @@ private fun SalarySummary(
     ) {
         Box(
             modifier = Modifier
-                .toggleable(
-                    value = !hidden,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    role = Role.Switch,
-                    onValueChange = { onToggleHidden() },
+                // 使用 mochi-compose 的隐私遮罩：隐藏时不绘制原始数字像素，点击后毛玻璃失焦平滑恢复。
+                .mochiPrivacy(
+                    hidden = hidden,
+                    style = MochiPrivacyStyle.Frosted,
+                    shape = RectangleShape,
+                    onClick = onToggleHidden,
+                    hiddenContentDescription = "累计工资已模糊，点按显示",
                 )
                 .mochiPressDeform()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (hidden) {
-                BlurredAmount(text = amountText, style = amountStyle, color = scheme.onSurface)
-            } else {
-                MochiCounterText(
-                    text = amountText,
-                    direction = 1,
-                    style = amountStyle,
-                    color = scheme.onSurface,
-                )
-            }
+            MochiCounterText(
+                text = amountText,
+                direction = 1,
+                style = amountStyle,
+                color = scheme.onSurface,
+            )
         }
         Spacer(Modifier.height(10.dp))
         Text(
@@ -419,38 +411,6 @@ private fun SalarySummary(
     }
 }
 
-/**
- * 隐私状态下的金额：真实数字按原位数模糊，字数和宽度都不变，不换成圆点。
- * Android 12 以下没有 RenderEffect，用几层错开的描影叠出看不清的字形。
- */
-@Composable
-private fun BlurredAmount(text: String, style: TextStyle, color: Color) {
-    if (MochiGraphics.blur) {
-        Text(
-            text = text,
-            style = style,
-            color = color.copy(alpha = 0.86f),
-            modifier = Modifier.blur(
-                radius = 10.dp * MochiGraphics.blurScale,
-                edgeTreatment = BlurredEdgeTreatment.Unbounded,
-            ),
-        )
-        return
-    }
-    Box {
-        listOf(
-            -2.6f to 0f, 2.6f to 0f, 0f to -2f, 0f to 2f,
-            -1.8f to -1.4f, 1.8f to 1.4f, -1.8f to 1.4f, 1.8f to -1.4f, 0f to 0f,
-        ).forEach { (dx, dy) ->
-            Text(
-                text = text,
-                style = style,
-                color = color.copy(alpha = 0.26f),
-                modifier = Modifier.offset(x = dx.dp, y = dy.dp),
-            )
-        }
-    }
-}
 
 /** 列表行里居中的工资金额：固定宽度，水平、垂直都居中。 */
 @Composable
